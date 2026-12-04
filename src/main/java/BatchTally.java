@@ -6,6 +6,6 @@ public final class BatchTally {
   private BatchTally() {}
 
   public static void main(String[] args) throws Exception {
-    new CanneryJob(Path.of("data")).run(args);
+    new CanneryJob(Path.of(System.getProperty("cannery.data", "data"))).run(args);
   }
 }

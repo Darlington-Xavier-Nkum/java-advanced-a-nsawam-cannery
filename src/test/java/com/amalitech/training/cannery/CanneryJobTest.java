@@ -10,6 +10,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -41,6 +42,16 @@ class CanneryJobTest {
     Files.writeString(file, "X,1,STANDARD,2\n" + invalid);
     var failure = assertThrows(ExecutionException.class, () -> run("run"));
     assertTrue(failure.getCause().getMessage().contains(file + ":2"));
+  }
+
+  @Test
+  void identifiesInvalidFieldsInWorkerDiagnostics() throws Exception {
+    Files.writeString(directory.resolve("EXPECTED.txt"), "0,0,0");
+    Path file = directory.resolve("bad.log");
+    Files.writeString(file, "A,1,STANDARD,x");
+    assertTrue(failedStress("1", "1").contains(file + ":1: Invalid case count: x"));
+    Files.writeString(file, "A,1,UNKNOWN,1");
+    assertTrue(failedStress("1", "1").contains(file + ":1: Unknown run kind: UNKNOWN"));
   }
 
   @Test
@@ -96,7 +107,8 @@ class CanneryJobTest {
     String output = capture(() -> job.run(new String[] {"generate"}));
     Path generated = Path.of(output.strip()).resolve("data");
     assertEquals("original", Files.readString(old));
-    try (var originals = Files.list(Path.of("data"))) {
+    Path suppliedData = Path.of(System.getProperty("cannery.data", "data"));
+    try (var originals = Files.list(suppliedData)) {
       for (Path original : originals.toList()) {
         assertEquals(-1L, Files.mismatch(original, generated.resolve(original.getFileName())));
       }
@@ -114,9 +126,39 @@ class CanneryJobTest {
 
   @ParameterizedTest
   @ValueSource(strings = {
-      "rnu", "run 1", "stress 1 1 extra", "stress -1", "stress 1 0", "stress x"})
+      "rnu", "run 1 extra", "run 0", "stress 1 1 extra", "stress -1", "stress 1 0", "stress x"})
   void rejectsInvalidArguments(String command) {
     assertThrows(IllegalArgumentException.class, () -> run(command.split(" ")));
+  }
+
+  @Test
+  void countsDirectoryFailuresSeparatelyFromWorkerFailures() throws Exception {
+    Path missing = directory.resolve("absent");
+    var harness = new StressHarness(missing, Totals.parse(List.of("0,0,0")));
+    String output = capture(() -> assertThrows(IllegalStateException.class,
+        () -> harness.run(2, 1)));
+    assertTrue(output.contains("2 wrong, 0 with a crashed worker, 0 correct"));
+    assertTrue(output.contains(missing.toString()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"STANDARD", "QUALITY_HOLD"})
+  void rejectsOverflowWithinOneFile(String kind) throws Exception {
+    Path file = directory.resolve("shift.log");
+    Files.writeString(file, "A,1," + kind + "," + Long.MAX_VALUE + "\nA,2," + kind + ",1");
+    var failure = assertThrows(ExecutionException.class, () -> run("run"));
+    assertTrue(failure.getCause().getMessage().contains(file + ":2"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"A,2,STANDARD,1", "B,2,STANDARD,1", "A,2,QUALITY_HOLD,1"})
+  void withholdsTheReportWhenCombinedCountsOverflow(String extra) throws Exception {
+    Files.writeString(directory.resolve("one.log"), "A,1,STANDARD," + Long.MAX_VALUE
+        + "\nA,1,QUALITY_HOLD," + Long.MAX_VALUE);
+    Files.writeString(directory.resolve("two.log"), extra);
+    String output = capture(() -> assertThrows(ArithmeticException.class,
+        () -> new CanneryJob(directory).run(new String[] {"run", "2"})));
+    assertEquals("", output);
   }
 
   private String failedStress(String runs, String workers) throws Exception {

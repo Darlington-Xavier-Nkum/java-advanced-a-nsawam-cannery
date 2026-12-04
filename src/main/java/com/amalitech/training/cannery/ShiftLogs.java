@@ -40,25 +40,31 @@ final class ShiftLogs {
   private Tally read(Path file) throws IOException {
     Tally tally = new Tally();
     int number = 0;
-    try (var reader = new BufferedReader(new FileReader(file.toFile(), StandardCharsets.UTF_8)) {
-      @Override
-      public void close() throws IOException {
-        super.close();
-        closed.incrementAndGet();
-      }
-    }) {
-      opened.incrementAndGet();
+    try (var reader = openReader(file)) {
       String row;
       while ((row = reader.readLine()) != null) {
         number++;
         tally.record(ProductionRun.parse(row));
       }
-    } catch (IllegalArgumentException cause) {
-      throw new IOException("Invalid record at " + file + ":" + number, cause);
+    } catch (IllegalArgumentException | ArithmeticException cause) {
+      String location = file + ":" + number;
+      throw new IOException("Invalid record at " + location + ": " + cause.getMessage(), cause);
     } catch (IOException cause) {
       throw new IOException("Could not read " + file, cause);
     }
     return tally;
+  }
+
+  private BufferedReader openReader(Path file) throws IOException {
+    var reader = new BufferedReader(new FileReader(file.toFile(), StandardCharsets.UTF_8)) {
+      @Override
+      public void close() throws IOException {
+        super.close();
+        closed.incrementAndGet();
+      }
+    };
+    opened.incrementAndGet();
+    return reader;
   }
 
   String readerCounts() {

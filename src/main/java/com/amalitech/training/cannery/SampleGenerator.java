@@ -50,7 +50,7 @@ final class SampleGenerator {
     StringBuilder rows = new StringBuilder();
     for (int run = 1; run <= RUNS_PER_SHIFT; run++) {
       int cases = MIN_CASES + random.nextInt(CASE_VARIANTS);
-      ProductionRun.Kind kind = countSample(line, cases);
+      ProductionRun.Kind kind = recordSample(line, cases);
       rows.append(line).append(',').append(line).append("-S").append(shift).append('-').append(run)
           .append(',').append(kind).append(',').append(cases).append('\n');
     }
@@ -58,7 +58,7 @@ final class SampleGenerator {
     Files.writeString(directory.resolve(name), rows);
   }
 
-  private ProductionRun.Kind countSample(String line, int cases) {
+  private ProductionRun.Kind recordSample(String line, int cases) {
     if (random.nextInt(HOLD_ODDS) == 0) {
       held += cases;
       notes++;
