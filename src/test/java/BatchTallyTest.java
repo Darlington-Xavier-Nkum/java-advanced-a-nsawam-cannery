@@ -15,7 +15,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class BatchTallyTest {
   @ParameterizedTest
   @ValueSource(strings = {"B,1,STANDARD,7", "bad row"})
-  void exitsUnsuccessfullyAfterPrintingTheStressSummary(String row, @TempDir Path root)
+  void exitsWithFailureStatusForAnIncorrectStressRun(String row, @TempDir Path root)
       throws Exception {
     Path data = Files.createDirectory(root.resolve("data"));
     Files.writeString(data.resolve("one.log"), row);
@@ -23,8 +23,8 @@ class BatchTallyTest {
     String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
     String classes = Path.of(BatchTally.class.getProtectionDomain().getCodeSource()
         .getLocation().toURI()).toString();
-    Process process = new ProcessBuilder(java, "-cp", classes, "BatchTally", "stress", "1", "1")
-        .directory(root.toFile()).redirectErrorStream(true).start();
+    Process process = new ProcessBuilder(java, "-Dcannery.data=" + data, "-cp", classes, "BatchTally", "stress",
+        "1", "1").directory(root.toFile()).redirectErrorStream(true).start();
     String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     assertNotEquals(0, process.waitFor());
     assertTrue(output.contains("1 wrong"));
@@ -32,22 +32,29 @@ class BatchTallyTest {
   }
 
   @Test
-  void printsTheSuppliedLinesAndTotals() throws Exception {
+  void printsConfiguredLineTotalsFromATemporaryDirectory(@TempDir Path root) throws Exception {
+    Path data = Files.createDirectory(root.resolve("data"));
+    Files.writeString(data.resolve("one.log"), "B,1,STANDARD,7\nA,2,QUALITY_HOLD,5");
+    String previousData = System.getProperty("cannery.data");
     var bytes = new ByteArrayOutputStream();
-    PrintStream previous = System.out;
+    PrintStream previousOutput = System.out;
     try (var output = new PrintStream(bytes, true, StandardCharsets.UTF_8)) {
+      System.setProperty("cannery.data", data.toString());
       System.setOut(output);
-      BatchTally.main(new String[0]);
+      BatchTally.main(new String[] {"run", "1"});
     } finally {
-      System.setOut(previous);
+      System.setOut(previousOutput);
+      if (previousData == null) {
+        System.clearProperty("cannery.data");
+      } else {
+        System.setProperty("cannery.data", previousData);
+      }
     }
     assertEquals("""
         Shippable cases per line:
-          LINE_A: 272569
-          LINE_B: 275978
-          LINE_C: 273710
-        Held cases: 73815 (740 held runs)
-        Grand shippable total: 822257
+          B: 7
+        Held cases: 5 (1 held runs)
+        Grand shippable total: 7
         """.lines().toList(), bytes.toString(StandardCharsets.UTF_8).lines().toList());
   }
 }
