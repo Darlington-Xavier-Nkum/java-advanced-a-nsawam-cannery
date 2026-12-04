@@ -1,42 +1,33 @@
-# Nsawam Cannery: Nightly Production Tally
+# Nsawam Cannery nightly tally
 
-Starter repository for the **Java Advanced** applied lab. Read the lab brief
-alongside this repository; it explains the business, what you must deliver, and how
-your work is assessed.
+Shippable cases are reported by production line. Quality-hold cases are counted separately. The supplied fixture contains 150 shift logs in `data/`.
 
-## What this is
+## Build and operation
 
-This is the night job that reads the day's shift logs, one file per production line per shift, and totals the shippable cases each line produced, with quality-hold cases counted apart. It passes casual use, but under load it is unreliable: the totals are
-sometimes wrong, now and then it crashes, and it leaks resources the longer it runs.
-Your job is to work out why, fix it properly, and prove it is fixed, without changing
-what it reports.
+Java 21 or later and Maven are required for the verified build. Commands are run from the project root.
 
-## Running it
+| Operation | Command |
+| --- | --- |
+| Compile, test and generate the coverage report | `mvn clean verify` |
+| Print the nightly report | `java -cp target/classes BatchTally run` |
+| Run the stress harness, with 200 runs and 16 workers by default | `java -cp target/classes BatchTally stress` |
+| Select run and worker counts | `java -cp target/classes BatchTally stress 20 16` |
+| Replace all sample logs and the expected answer in data/ | `java -cp target/classes BatchTally generate` |
 
-Plain Java, no external dependencies. You need JDK 21. Sample data is already in `data/`.
+The baseline observations, defect analysis and repeated stress results are recorded in [DIAGNOSIS.md](DIAGNOSIS.md).
 
-```bash
-javac -d target/classes src/main/java/BatchTally.java
+## Design decisions
 
-# run the job once and print the line totals
-java -cp target/classes BatchTally run
+Each file is read by one task in a fixed-size worker pool. Line totals, held cases and distinct hold notes are accumulated per file. Completed results are merged by the reporting thread. A shared lock on every record was avoided so that files can be read and counted concurrently. Each held row contributes its case count, while an identical hold note is counted once across files.
 
-# reproduce the failures: runs the job many times and compares each result
-# with the known correct answer (default 200 runs on 16 threads)
-java -cp target/classes BatchTally stress
-java -cp target/classes BatchTally stress 500 8     # runs, then threads
+Each task result is obtained through a future. A nightly report is printed only after all results have been obtained successfully. Directory streams, log readers and the executor are closed through try-with-resources. Reader counts are advanced after successful open and close operations.
 
-# regenerate the sample data (optional; rewrites data/ and the expected answer)
-java -cp target/classes BatchTally generate
-```
+The supported input tags are declared in `ProductionRun.Kind`. When a `REWORK` constant is added, the tag is recognized by the parser and a compilation error is raised at the exhaustive switch in `Tally.record` until a counting rule is supplied. The sample generator is kept deterministic so the supplied reference data can be reproduced. The original `BatchTally` launcher is retained for command-line compatibility.
 
-Run `stress` first, before changing anything. It is your evidence: note how many runs
-come out wrong, how many had a worker thread crash, and the count of log readers opened
-and closed. Run it again after each fix.
+## Additional improvement
 
-## What to hand in
+An unrecognized run type was previously skipped without a diagnostic. Invalid records are now reported with the file path and row number, and the nightly report is withheld. An unsupported run tag can therefore be located and investigated before an incomplete total is used for shipping.
 
-See the lab brief: DIAGNOSIS.md, committed before your first code change and using the
-stress results as evidence; a corrected version that is right under load, with before and
-after stress results; a short design rationale; and one improvement. You will talk
-through your work in a live review.
+## Verification
+
+The command-line output, cross-file hold-note deduplication, invalid records, I/O failures, sample regeneration and stress-harness results are checked by JUnit tests. JaCoCo coverage is reported in `target/site/jacoco/index.html` by the Maven verification build.
