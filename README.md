@@ -1,10 +1,10 @@
 # Nsawam Cannery nightly tally
 
-Shippable cases are reported by production line. Quality-hold cases are counted separately. The supplied fixture contains 150 shift logs in `data/`.
+Shippable cases are reported by production line. Quality-hold cases are counted separately. The sample data contains 150 shift logs in `data/`.
 
 ## Build and operation
 
-Java 21 or later and Maven are required for the verified build. Commands are run from the project root.
+Java 21 or later and Maven are required to build and test the project. Commands are run from the project root.
 
 | Operation | Command |
 | --- | --- |
@@ -20,9 +20,9 @@ The baseline observations, defect analysis and repeated stress results are recor
 
 Each file is read by one task in a fixed-size worker pool. Line totals, held cases and distinct hold notes are accumulated per file. Completed results are merged by the reporting thread. A shared lock on every record was avoided so that files can be read and counted concurrently. Each held row contributes its case count, while an identical hold note is counted once across files.
 
-Each task result is obtained through a future. A nightly report is printed only after all results have been obtained successfully. Directory streams, log readers and the executor are closed through try-with-resources. Reader counts are advanced after successful open and close operations.
+The reporting thread waits for each task by calling `Future.get()`. If a task fails, the nightly report is withheld. Directory streams, log readers and the executor are closed through try-with-resources. Readers are counted only after they have been opened or closed successfully.
 
-The supported input tags are declared in `ProductionRun.Kind`. When a `REWORK` constant is added, the tag is recognized by the parser and a compilation error is raised at the exhaustive switch in `Tally.record` until a counting rule is supplied. The sample generator is kept deterministic so the supplied reference data can be reproduced. The original `BatchTally` launcher is retained for command-line compatibility.
+The supported input tags are declared in `ProductionRun.Kind`. Input tags are matched to enum constants by name. When `REWORK` is added, the exhaustive switch in `Tally.record` must be updated with the rework counting rule before the project can be compiled. The sample generator is kept deterministic so the supplied reference data can be reproduced. The original `BatchTally` launcher is retained for command-line compatibility.
 
 ## Additional improvement
 
