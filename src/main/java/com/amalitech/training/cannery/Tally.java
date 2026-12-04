@@ -32,7 +32,7 @@ final class Tally {
 
   Totals totals() {
     long grand = shippable.values().stream().mapToLong(Long::longValue).sum();
-    return new Totals(grand, held, notes.size());
+    return new Totals(grand, held, notes.size(), Map.copyOf(shippable));
   }
 
   void print() {

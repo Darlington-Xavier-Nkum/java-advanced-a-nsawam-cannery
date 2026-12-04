@@ -3,8 +3,11 @@ package com.amalitech.training.cannery;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 
 final class SampleGenerator {
   private static final int FILES = 150;
@@ -16,6 +19,7 @@ final class SampleGenerator {
   private static final int SEED = 42;
   private final Path directory;
   private final Random random = new Random(SEED);
+  private final Map<String, Long> lines = new TreeMap<>();
   private long grand;
   private long held;
   private int notes;
@@ -24,30 +28,29 @@ final class SampleGenerator {
     this.directory = directory;
   }
 
-  static void generate(Path directory) throws IOException {
-    new SampleGenerator(directory).writeFixture();
+  static Path generate(Path samples) throws IOException {
+    Files.createDirectories(samples);
+    Path workspace = Files.createTempDirectory(samples, "sample-");
+    Path staging = Files.createDirectory(workspace.resolve(".building"));
+    new SampleGenerator(staging).writeFixture();
+    Files.move(staging, workspace.resolve("data"), StandardCopyOption.ATOMIC_MOVE);
+    return workspace;
   }
 
   private void writeFixture() throws IOException {
-    Files.createDirectories(directory);
-    try (var files = Files.newDirectoryStream(directory, "*.log")) {
-      for (Path file : files) {
-        Files.delete(file);
-      }
-    }
     for (int index = 0; index < FILES; index++) {
       writeShift("LINE_" + (char) ('A' + index % LINES), index / LINES + 1);
     }
-    Files.writeString(directory.resolve("EXPECTED.txt"), grand + "," + held + "," + notes + "\n");
-    System.out.printf("Generated %d files. Expected: grand total %d, held cases %d, "
-        + "%d held-run notes.%n", FILES, grand, held, notes);
+    StringBuilder expected = new StringBuilder(grand + "," + held + "," + notes + "\n");
+    lines.forEach((line, count) -> expected.append(line).append(',').append(count).append('\n'));
+    Files.writeString(directory.resolve("EXPECTED.txt"), expected);
   }
 
   private void writeShift(String line, int shift) throws IOException {
     StringBuilder rows = new StringBuilder();
     for (int run = 1; run <= RUNS_PER_SHIFT; run++) {
       int cases = MIN_CASES + random.nextInt(CASE_VARIANTS);
-      ProductionRun.Kind kind = countSample(cases);
+      ProductionRun.Kind kind = countSample(line, cases);
       rows.append(line).append(',').append(line).append("-S").append(shift).append('-').append(run)
           .append(',').append(kind).append(',').append(cases).append('\n');
     }
@@ -55,13 +58,14 @@ final class SampleGenerator {
     Files.writeString(directory.resolve(name), rows);
   }
 
-  private ProductionRun.Kind countSample(int cases) {
+  private ProductionRun.Kind countSample(String line, int cases) {
     if (random.nextInt(HOLD_ODDS) == 0) {
       held += cases;
       notes++;
       return ProductionRun.Kind.QUALITY_HOLD;
     }
     grand += cases;
+    lines.merge(line, (long) cases, Long::sum);
     return ProductionRun.Kind.STANDARD;
   }
 }
